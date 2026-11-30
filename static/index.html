@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>登頂計畫 3D｜Summit Plan</title>
+<link rel="stylesheet" href="/static/style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+</head>
+<body>
+<main id="app">
+  <section id="stage" aria-label="3D 棋盤">
+    <div id="canvas-host"></div>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <div id="dice-readout" aria-live="polite"></div>
+    <div id="stage-tools">
+      <button data-cam="overview" class="on">全景</button>
+      <button data-cam="top">俯視</button>
+      <button id="btn-auto" aria-pressed="true">自動運鏡：開</button>
+      <button id="btn-skip" disabled>跳過動畫</button>
+      <button id="btn-low" aria-pressed="false">低效能：關</button>
+    </div>
+    <div id="webgl-fail" hidden>無法啟動 WebGL，請改用 Windows Chrome 並開啟硬體加速。</div>
+  </section>
+  <aside id="panel">
+    <h1>登頂計畫 <small>Summit Plan</small></h1>
+    <div id="status" aria-live="polite"></div>
+    <ol id="players" aria-label="玩家位置"></ol>
+    <button id="btn-roll" disabled>擲骰</button>
+    <p id="hint">Enter / 空白鍵 可在按鈕上擲骰</p>
+    <div id="result" aria-live="polite"></div>
+    <details><summary>操作紀錄</summary><ul id="log"></ul></details>
+    <details><summary>規則與版本說明</summary>
+      <ul class="rules">
+        <li>2～4 人，從第 1 格出發；先擲 2 顆骰比大小決定順序（同點者重骰）。</li>
+        <li>每回合擲 2 顆骰，點數相加前進。</li>
+        <li>藤蔓：向上攀到終點格（7→32、18→50、47→56、65→88）。</li>
+        <li>落石（15、30、45、75、90）：下一回合暫停。</li>
+        <li>野生動物（38、52、69、85）：退回後方最近的補給站，沒有則回第 1 格。</li>
+        <li>補給站（20、40、60、80）：立刻多擲 1 顆骰；單回合最多 2 次。</li>
+        <li>第 100 格需剛好抵達；超出的步數往回退。</li>
+        <li>第 50 回合結束仍無人登頂：位置最高者獲勝。</li>
+        <li class="note">版本：以「第B組-第二週.py」為準。「補給站每回合 2 次」與「50 回合上限」僅見於程式、不在報告；棋盤列排方式為 3D 呈現用的 10×10 蛇形，尚待組員對照實體地圖確認。</li>
+      </ul>
+    </details>
+    <button id="btn-restart" class="ghost">重新開局</button>
+  </aside>
+</main>
+
+<div id="setup" class="overlay" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+  <form id="setup-form">
+    <h2 id="setup-title">出發前準備</h2>
+    <label>遊玩人數
+      <select id="count"><option>2</option><option>3</option><option>4</option></select>
+    </label>
+    <div id="names"></div>
+    <button type="submit">開始登山</button>
+  </form>
+</div>
+<div id="end" class="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="end-title">
+  <div class="card">
+    <h2 id="end-title"></h2>
+    <p id="end-sub"></p>
+    <ol id="rank"></ol>
+    <button id="btn-again">再玩一局</button>
+    <button id="btn-view" class="ghost">看最終棋面</button>
+  </div>
+</div>
+<script type="module" src="/static/js/main.js"></script>
+</body>
+</html>
