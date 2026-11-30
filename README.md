@@ -1,5 +1,7 @@
 # 登頂計畫 3D（Summit Plan）— B 組
 
+遊戲上線網址：https://mon34bdeng-ding-ji-hua.onrender.com
+
 Flask 掌管規則／隨機／回合／勝負；Three.js 負責 3D 場景、棋偶、骰子、鏡頭與事件演出。
 
 ## 資料夾
