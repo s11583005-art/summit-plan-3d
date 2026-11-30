@@ -3,7 +3,7 @@ import * as THREE from "three";
 export const COLORS = [0xe0533f, 0x3f86e0, 0xf2c230, 0x6fcf7a];     // 紅藍黃綠
 export const CSS_COLORS = ["#e0533f", "#3f86e0", "#f2c230", "#6fcf7a"];
 export const SHAPES = ["●", "■", "▲", "◆"];                         // 色相 + 形狀雙重辨識
-const PITCH_X = 1.2, PITCH_Z = 1.3, RISE = 0.35, TILE_H = 0.25;
+const PITCH_X = 1.2, PITCH_Z = 1.3, RISE = 0.6, TILE_H = 0.3;
 
 export function tileCenter(i) {                                       // 格號 1..100 -> 3D 座標（格頂）
   const r = Math.floor((i - 1) / 10);
@@ -57,17 +57,17 @@ export function createWorld(host, cfg) {
   scene.add(new THREE.HemisphereLight(0xbcd4ff, 0x3b4a2e, 0.75));
   const sun = new THREE.DirectionalLight(0xfff0d6, 2.2);
   sun.position.set(-10, 16, 10); sun.castShadow = true;
-  Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -14, near: 1, far: 50 });
+  Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 13, bottom: -16, near: 1, far: 50 });
   sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004;
   scene.add(sun, sun.target);
   const rim = new THREE.DirectionalLight(0x9bc4ff, 0.6); rim.position.set(10, 8, -12); scene.add(rim);
 
   // 地形：後景山體 + 前景溪流（皆在中央步道之外）
   const bg = new THREE.Group(); scene.add(bg);
-  const mountain = new THREE.Mesh(new THREE.ConeGeometry(15, 12, 7), std(0x56704a, { flatShading: true }));
-  mountain.position.set(0, 3.5, -31); mountain.castShadow = false; bg.add(mountain);
-  const snow = new THREE.Mesh(new THREE.ConeGeometry(3.4, 3.2, 7), std(0xe9eef0, { flatShading: true }));
-  snow.position.set(0, 8.9, -31); bg.add(snow);
+  const mountain = new THREE.Mesh(new THREE.ConeGeometry(16, 16, 7), std(0x56704a, { flatShading: true }));
+  mountain.position.set(0, 5.5, -33); mountain.castShadow = false; bg.add(mountain);
+  const snow = new THREE.Mesh(new THREE.ConeGeometry(4.2, 4.4, 7), std(0xe9eef0, { flatShading: true }));
+  snow.position.set(0, 11.4, -33); bg.add(snow);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 70), std(0x3f5a3a));
   ground.rotation.x = -Math.PI / 2; ground.position.set(0, -0.02, -10); ground.receiveShadow = true; scene.add(ground);
   const stream = new THREE.Mesh(new THREE.PlaneGeometry(40, 1.6), std(0x4a8fbf, { roughness: 0.25, metalness: 0.1 }));
@@ -102,8 +102,18 @@ export function createWorld(host, cfg) {
     board.add(tile);
   }
   for (let r = 0; r < 10; r++) {                                       // 每列下方擋土牆，形成梯田山坡
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(12.6, r * RISE + 0.02, 1.15), std(0x5f7a4a, { flatShading: true }));
-    wall.position.set(0, (r * RISE) / 2, -r * PITCH_Z); wall.receiveShadow = true; board.add(wall);
+    const col = new THREE.Color(0x5f7a4a).lerp(new THREE.Color(0x8a8d86), r / 9);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(12.6, r * RISE + 0.02, 1.15), std(col, { flatShading: true }));
+    wall.position.set(0, (r * RISE) / 2, -r * PITCH_Z); wall.receiveShadow = true; wall.castShadow = true; board.add(wall);
+    for (const sx of [-1, 1]) {                                        // 兩側山坡斜面，讓梯田連成山體
+      const slope = new THREE.Mesh(new THREE.BoxGeometry(1.6, r * RISE + 0.5, 1.3), std(0x4f6b45, { flatShading: true }));
+      slope.position.set(sx * 7.1, (r * RISE + 0.5) / 2 - 0.25, -r * PITCH_Z); slope.rotation.z = sx * -0.12; slope.receiveShadow = true; board.add(slope);
+      const pine = new THREE.Group(), ph = 1.2 + ((r * 3 + (sx > 0 ? 1 : 0)) % 3) * 0.35;
+      const tk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.5, 6), std(0x5a3d28)); tk.position.y = 0.25;
+      const tp = new THREE.Mesh(new THREE.ConeGeometry(0.5, ph, 7), std(0x2c5a3a, { flatShading: true })); tp.position.y = 0.5 + ph / 2;
+      tk.castShadow = tp.castShadow = true; pine.add(tk, tp);
+      pine.position.set(sx * (7.3 + (r % 2) * 0.45), r * RISE + 0.15, -r * PITCH_Z); board.add(pine); trees.push(pine);
+    }
   }
   // 終點旗
   const g100 = tileCenter(100);
@@ -204,15 +214,16 @@ export function createWorld(host, cfg) {
   setLow(false);
 
   // ---- 鏡頭 ----
-  const center = new THREE.Vector3(0, 1.4, -4.6);
-  const cam = { target: center.clone(), dist: 20, elev: 45 * Math.PI / 180, mode: "overview", fitDist: 20 };
+  const center = new THREE.Vector3(0, 2.4, -4.6);
+  const cam = { target: center.clone(), dist: 20, elev: 45 * Math.PI / 180, mode: "overview", fitDist: 20, az: 0.2 };
   function fit() {
-    const r = 9.2, v = camera.fov * Math.PI / 360, h = Math.atan(Math.tan(v) * camera.aspect);
+    const r = 10.2, v = camera.fov * Math.PI / 360, h = Math.atan(Math.tan(v) * camera.aspect);
     cam.fitDist = r / Math.sin(Math.min(v, h)) * 0.92;
     if (cam.mode !== "focus" && !cam.moving) { cam.dist = cam.fitDist; applyCam(); }
   }
   function applyCam() {
-    camera.position.set(cam.target.x, cam.target.y + Math.sin(cam.elev) * cam.dist, cam.target.z + Math.cos(cam.elev) * cam.dist);
+    const h = Math.cos(cam.elev) * cam.dist;
+    camera.position.set(cam.target.x + Math.sin(cam.az) * h, cam.target.y + Math.sin(cam.elev) * cam.dist, cam.target.z + Math.cos(cam.az) * h);
     camera.lookAt(cam.target);
   }
   function resize() {
