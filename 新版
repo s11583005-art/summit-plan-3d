@@ -1,0 +1,181 @@
+"""Flask 權威伺服器：狀態、隨機、回合、勝負全在這裡。"""
+import os, random, uuid
+from flask import Flask, jsonify, request, send_from_directory
+from summit.rules import Game, RuleError, VINES, ROCKS, ANIMALS, STATIONS, GOAL, MAX_ROUNDS, MAX_BONUS
+
+app = Flask(__name__, static_folder="static", static_url_path="/static")
+GAMES = {}
+TEST_MODE = os.environ.get("SUMMIT_TEST") == "1"   # 只有測試模式才接受固定骰序／種子
+
+
+def err(code, msg, status=400, game=None):
+    body = {"ok": False, "code": code, "error": msg}
+    if game:
+        body["state"] = game.public()
+    return jsonify(body), status
+
+
+def make_game(data):
+    names = data.get("names") or []
+    if not isinstance(names, list):
+        raise RuleError("bad_players", "names 必須是陣列")
+    dice = data.get("dice") if TEST_MODE else None
+    seed = data.get("seed") if TEST_MODE else None
+    if dice is not None and not (isinstance(dice, list) and all(isinstance(x, int) and 1 <= x <= 6 for x in dice)):
+        raise RuleError("bad_dice", "dice 必須是 1~6 的整數陣列")
+    g = Game(names, rng=random.Random(seed) if seed is not None else None, dice=dice)
+    gid = uuid.uuid4().hex[:12]
+    if len(GAMES) > 200:                      # 簡易上限，避免記憶體無限增長
+        GAMES.pop(next(iter(GAMES)))
+    GAMES[gid] = g
+    return gid, g
+
+
+@app.get("/")
+def index():
+    return send_from_directory("static", "index.html")
+
+
+@app.get("/api/config")
+def config():
+    return jsonify({"vines": VINES, "rocks": ROCKS, "animals": ANIMALS, "stations": STATIONS,
+                    "goal": GOAL, "max_rounds": MAX_ROUNDS, "max_bonus": MAX_BONUS, "test_mode": TEST_MODE})
+
+
+@app.post("/api/new")
+def new_game():
+    try:
+        gid, g = make_game(request.get_json(silent=True) or {})
+    except RuleError as e:
+        return err(e.code, e.msg)
+    return jsonify({"ok": True, "game_id": gid, "state": g.public()})
+
+
+@app.post("/api/restart")
+def restart():
+    data = request.get_json(silent=True) or {}
+    old = GAMES.get(data.get("game_id"))
+    if not old:
+        return err("no_game", "找不到遊戲", 404)
+    data["names"] = [p["name"] for p in old.players]
+    GAMES.pop(data["game_id"], None)
+    try:
+        gid, g = make_game(data)
+    except RuleError as e:
+        return err(e.code, e.msg)
+    return jsonify({"ok": True, "game_id": gid, "state": g.public()})
+
+
+@app.get("/api/state")
+def state():
+    g = GAMES.get(request.args.get("game_id"))
+    if not g:
+        return err("no_game", "找不到遊戲", 404)
+    return jsonify({"ok": True, "state": g.public()})
+
+
+@app.post("/api/action")
+def action():
+    data = request.get_json(silent=True) or {}
+    g = GAMES.get(data.get("game_id"))
+    if not g:
+        return err("no_game", "找不到遊戲", 404)
+    try:
+        aid, ver, actor = data.get("action_id"), data.get("version"), data.get("actor")
+        if not isinstance(aid, str) or not aid or not isinstance(ver, int) or not isinstance(actor, int):
+            raise RuleError("bad_params", "缺少 action_id / version / actor")
+        events = g.act(actor, aid, ver, data.get("type"))
+    except RuleError as e:
+        return err(e.code, e.msg, 409 if e.code in ("stale", "duplicate") else 400, g)
+    return jsonify({"ok": True, "events": events, "state": g.public()})
+
+
+if __name__ == "__main__":
+    app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 5000)), debug=False)
+
+# 登頂計畫 3D（Summit Plan）— B 組
+
+Flask 掌管規則／隨機／回合／勝負；Three.js 負責 3D 場景、棋偶、骰子、鏡頭與事件演出。
+
+## 資料夾
+```
+3d-web/
+├─ app.py                 Flask 入口與 JSON API
+├─ summit/rules.py        規則核心（由「第B組-第二週.py」抽出的狀態機）
+├─ static/
+│  ├─ index.html, style.css
+│  └─ js/ api.js  scene.js(場景與模型)  anim.js(動畫與鏡頭)  hud.js  main.js
+├─ tests/ test_rules.py  simulate.py
+├─ source/                來源附件（PDF 報告、第二週程式）原樣保留
+├─ requirements.txt, run.bat, README.md
+```
+
+## Windows 啟動
+```
+cd 3d-web
+py -3 -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+python app.py
+```
+然後用 Chrome 開 http://127.0.0.1:5000（或直接雙擊 `run.bat`）。
+Three.js 已內建在 static/three.module.js，不需要連網。
+
+## 操作
+輸入人數與名稱 → 開始。每一步只有一個合法動作：按「擲骰」（按鈕上 Enter／空白鍵）。
+工具列：全景／俯視、自動運鏡、跳過動畫、低效能模式。右側顯示玩家位置、當前階段、結果與規則。
+
+## API
+`GET /api/config`｜`POST /api/new {names}`｜`GET /api/state?game_id=`｜`POST /api/action {game_id, version, actor, type:"roll", action_id}`｜`POST /api/restart {game_id}`
+動作會檢查階段、行動者、`version`（過時→409）與 `action_id`（重送→409）；拒絕時回傳權威狀態讓前端還原。
+測試模式 `set SUMMIT_TEST=1` 才接受 `dice`（骰序）與 `seed`，正式遊玩不開放。
+
+## 規則核對（報告 PDF vs 程式）
+| 項目 | 報告（頁） | 程式 | 採用 |
+|---|---|---|---|
+| 人數 | 2～4 人（p.3） | 2～4 | 同 |
+| 順序 | 擲骰比大小、最大者先、順時針（p.3） | 2 顆骰相加；平手只讓同分者重骰 | 程式 |
+| 前進 | 擲骰點數（p.4）；道具為「兩個骰子」（p.3） | 2 顆骰相加 | 程式（雙骰相加） |
+| 藤蔓 | 停在藤蔓旁可攀上（p.4） | 7→32、18→50、47→56、65→88，連鎖檢查 | 程式（數字報告未載） |
+| 落石 | 停一回合（p.4） | 15,30,45,75,90；下回合略過 | 程式 |
+| 動物 | 退回最近補給站（p.4） | 退回「後方」最近補給站，無則第 1 格；38,52,69,85 | 程式（「最近」取後方） |
+| 補給站 | 多骰一顆骰繼續向前（p.5） | 20,40,60,80；**單回合最多 2 次** | 程式（2 次上限報告未載） |
+| 終點 | 剛好抵達，超出往後退（p.5） | 100；超出步數折返，折返後仍檢查特殊格 | 程式 |
+| **終點衝刺（新規則）** | 報告無 | 程式無（原為一律 2 顆骰） | **試玩後新增：距終點 ≤6 格（第 94～99 格）改擲 1 顆骰**，由 `summit/rules.py` 的 `ONE_DIE_RANGE = 6` 控制（設 0 即還原原規則） |
+| 回合上限 | 報告無 | 50 回合，位置最高者勝，同格取登錄順序在前 | 程式（待組員確認） |
+
+待組員確認（尚未改動正式玩法）：① 補給站 2 次上限與 50 回合上限是否保留；② 動物「最近補給站」是否可能指前方；③ 同格平手判定；④ 3D 棋盤以 10×10 蛇形排列呈現，與實體地圖列寬（例如第一列 1～20）不同，僅為呈現，不影響規則。
+重名玩家會自動加數字尾碼（原程式以名稱當 key）。
+
+## 測試
+```
+python -m unittest tests.test_rules -v   # 12 項規則／API 測試
+python tests/simulate.py                 # 600 局隨機整局模擬
+```
+
+## 規則修改紀錄：終點衝刺改擲 1 顆骰
+原因：模擬 3000 局（`python tests/compare_rules.py`）顯示原規則每局平均反彈 9.7 次（2 人），最長打到 51 回合。
+| 方案（2 人局） | 平均回合 | 最長 | 每局反彈 |
+|---|---|---|---|
+| 原規則 | 19.1 | 51 | 9.68 |
+| 距終點 ≤12 擲 1 顆 | 16.3 | 36 | 3.18 |
+| **距終點 ≤6 擲 1 顆（採用）** | 15.4 | 34 | 3.25 |
+| 超出原地不動 | 25.8 | 51 | 24.15（19% 撞回合上限，棄用） |
+此為試玩後的新規則，與報告及原程式不同；要還原只需把 `ONE_DIE_RANGE` 改成 0。
+
+## 3D 介面更新：螺旋山 + 第一視角
+- 棋盤改為螺旋山（環形扇面梯田步道），取代原本 10×10 蛇形；僅影響呈現，規則不變。
+- 藤蔓起訖格（7→32、18→50、47→56、65→88）落在同一方位的相鄰兩圈，短短一段直達。角度表在 `scene.js` 的 `TH`（間距已微調，故各格弧長不等）。
+- 右下角「第一視角」視窗跟著移動中的棋偶（棋偶在畫面內）；主鏡頭在自動運鏡開啟時，會隨棋偶轉到山的另一面。
+- 水彩林間配色、特殊格中英對照（林間藤蔓 Vine／落石坡 Rockfall／野生動物 Wildlife／補給帳篷 Supply Camp）、同格四象限偏移。
+
+Flask>=3.0
+gunicorn>=21.2
+
+@echo off
+cd /d %~dp0
+if not exist .venv ( py -3 -m venv .venv )
+call .venv\Scripts\activate
+pip install -r requirements.txt
+start "" http://127.0.0.1:5000
+python app.py
