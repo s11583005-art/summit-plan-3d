@@ -23,7 +23,7 @@ async function boot() {
   try { world = createWorld($("#canvas-host"), cfg); }
   catch (e) { console.error(e); $("#webgl-fail").hidden = false; return; }
   anim = createAnimator(world, hud);
-  world.renderer.setAnimationLoop((t) => { anim.tick(t / 1000); world.renderer.render(world.scene, world.camera); });
+  world.renderer.setAnimationLoop((t) => { anim.tick(t / 1000); world.renderAll(); });
   window.__summit = { get state() { return state; }, get gameId() { return gameId; }, world, anim };   // 供自動化驗收讀取
 }
 
@@ -34,6 +34,7 @@ async function start(res) {
   world.pawns.forEach((p) => p && world.scene.remove(p)); world.pawns.length = 0;
   state.players.forEach((p) => world.makePawn(p.id, p.name));
   anim.snap(state);
+  world.pip.el = $("#pip"); $("#pip").hidden = false; anim.setPip(0);
   $("#setup").hidden = true; $("#end").hidden = true; $("#log").innerHTML = "";
   hud.result("先擲骰決定出發順序。"); hud.readout("");
   hud.render(state); hud.rollEnabled(false);

@@ -46,3 +46,10 @@ details{background:var(--pine2);border-radius:8px;padding:.4em .7em}summary{curs
   #panel{border-left:0;border-top:4px solid var(--bark);overflow:visible}
 }
 @media (prefers-reduced-motion:reduce){#toast{transition:none}}
+
+/* 水彩林間配色 + 第一視角視窗 */
+#btn-roll:not(:disabled){background:#e06d2b;color:#fff}
+#pip{position:absolute;right:12px;bottom:12px;width:min(34%,340px);aspect-ratio:16/10;border:3px solid #efe6cf;border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,.4);pointer-events:none;z-index:2}
+#pip[hidden]{display:none}
+#pip span{position:absolute;left:6px;top:5px;font-size:.72rem;background:rgba(22,34,28,.78);color:#fff;padding:.1em .5em;border-radius:6px}
+@media (max-width:860px){#pip{width:44%}}

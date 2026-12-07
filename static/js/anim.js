@@ -1,4 +1,4 @@
-import { tileCenter } from "./scene.js";
+import { tileCenter, at } from "./scene.js";
 
 const ease = (k) => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);   // 緩入緩出
 const lin = (k) => k;
@@ -51,7 +51,8 @@ export function createAnimator(world, hud) {
   // ---- 骰子 ----
   async function rollDice(vals) {
     dice[1].visible = vals.length > 1;
-    const pos = [new THREE.Vector3(vals.length > 1 ? -0.5 : 0, 0.45, 2.6), new THREE.Vector3(0.5, 0.45, 2.6)];
+    const T = world.trayAt(cam.az);
+    const pos = [vals.length > 1 ? -0.5 : 0, 0.5].map((o) => T.p.clone().addScaledVector(T.t, o).setY(0.45));
     const ends = vals.map((v) => world.diceUpQuat(v, Math.random() * Math.PI * 2));
     const starts = vals.map(() => new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6)));
     const axis = new THREE.Vector3(1, 0.6, 0.3).normalize();
@@ -70,6 +71,7 @@ export function createAnimator(world, hud) {
   const cellPos = (pid, c) => world.pawnPos(pid, c);
   async function hop(pid, to, ms) {
     const p = pawns[pid], a = p.position.clone(), b = cellPos(pid, to);
+    const dv = b.clone().sub(a).setY(0); if (dv.lengthSq() > 1e-6) p.userData.dir = dv.normalize();   // 第一視角的朝向
     await tween(ms, (k) => { p.position.lerpVectors(a, b, k); p.position.y += Math.sin(k * Math.PI) * 0.42; }, lin);
     p.position.copy(b); p.userData.cell = to;
   }
@@ -82,8 +84,12 @@ export function createAnimator(world, hud) {
     await tween(450, (k) => { m.emissive.setRGB(0.9 * Math.sin(k * Math.PI), 0.45 * Math.sin(k * Math.PI), 0); }, lin);
   }
 
+  function setPip(pid) {
+    world.setPip(pid); const l = document.getElementById("pip-label"); if (l) l.textContent = `🎥 第一視角 First-person｜${names()[pid] ?? ""}`;
+  }
   async function handle(ev) {
     const nm = (id) => names()[id];
+    if (ev.player !== undefined && ev.type !== "order_roll") setPip(ev.player);
     switch (ev.type) {
       case "order_roll":
         hud.readout(`🎲 ${ev.dice[0]} + ${ev.dice[1]} = ${ev.total}`);
@@ -97,8 +103,8 @@ export function createAnimator(world, hud) {
         hud.toast(`${nm(ev.player)} 因落石休息一回合`); hud.result(`⏸️【${nm(ev.player)}】休息一回合，已略過`);
         pawns[ev.player].userData.stop.visible = false; await wait(800); break;
       case "roll":
-        await unfocus(); hud.readout(`🎲 ${ev.dice[0]} + ${ev.dice[1]} = ${ev.total} 步`);
-        await rollDice(ev.dice); hud.result(`【${nm(ev.player)}】擲出 ${ev.dice[0]}+${ev.dice[1]} = <b>${ev.total}</b> 步`); break;
+        await unfocus(); hud.readout(ev.dice.length > 1 ? `🎲 ${ev.dice.join(" + ")} = ${ev.total} 步` : `🎲 單顆骰 = ${ev.total} 步`);
+        await rollDice(ev.dice); hud.result(`【${nm(ev.player)}】擲出 ${ev.dice.join("+")}${ev.dice.length > 1 ? ` = <b>${ev.total}</b>` : ""} 步${ev.dice.length === 1 ? "（接近終點，只擲 1 顆）" : ""}`); break;
       case "bonus_roll":
         await unfocus(); hud.readout(`🎲 獎勵骰 = ${ev.total} 步`);
         await rollDice(ev.dice); hud.result(`【${nm(ev.player)}】獎勵骰 <b>${ev.total}</b> 步`); break;
@@ -113,16 +119,16 @@ export function createAnimator(world, hud) {
         hud.result(`【${nm(ev.player)}】第 ${ev.frm} 格 → 第 ${ev.to} 格` + (ev.kind === "bounce" ? `（超出 ${ev.over} 步折返）` : "")); break;
       }
       case "vine": {
-        hud.toast(`🌿 藤蔓！第 ${ev.frm} → ${ev.to} 格`);
+        hud.toast(`🌿 林間藤蔓 Vine！第 ${ev.frm} → ${ev.to} 格`);
         const p = pawns[ev.player], curve = world.vineCurves[ev.frm], o = cellPos(ev.player, ev.frm).sub(tileCenter(ev.frm));
         await tween(1100, (k) => { p.position.copy(curve.getPoint(k)).add(new THREE.Vector3(o.x * 0.3, 0.05, 0)); });
         p.position.copy(cellPos(ev.player, ev.to)); p.userData.cell = ev.to;
         hud.result(`🌿【${nm(ev.player)}】攀藤蔓：第 ${ev.frm} 格 → 第 ${ev.to} 格（+${ev.to - ev.frm}）`); await wait(300); break;
       }
       case "rock": {
-        hud.toast(`🪨 落石！第 ${ev.pos} 格 下回合暫停`);
+        hud.toast(`🪨 落石坡 Rockfall！第 ${ev.pos} 格 下回合暫停`);
         const c = tileCenter(ev.pos), r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.2), world.std(0x80827d, { flatShading: true }));
-        const from = new THREE.Vector3(c.x - 0.3, c.y + 2.6, c.z - 2.2), to = new THREE.Vector3(c.x - 0.3, c.y + 0.1, c.z - 0.66);  // 只在路外（格後縫隙）滾落
+        const from = at(ev.pos, -0.3, 0.45, 2.6), to = at(ev.pos, -0.3, 0.45, 0.1);  // 只在路外（格後縫隙）滾落
         world.scene.add(r); r.castShadow = true;
         await tween(800, (k) => { r.position.lerpVectors(from, to, k * k); r.rotation.x = k * 9; r.rotation.z = k * 4; });
         world.scene.remove(r);
@@ -130,14 +136,14 @@ export function createAnimator(world, hud) {
         hud.result(`🪨【${nm(ev.player)}】在第 ${ev.pos} 格遇落石，下一回合暫停`); await wait(300); break;
       }
       case "animal": {
-        hud.toast(`🐻 野生動物！退回第 ${ev.to} 格`);
+        hud.toast(`🐻 野生動物 Wildlife！退回第 ${ev.to} 格`);
         const bear = world.animals.find((b) => b.userData.cell === ev.frm);
         if (bear) await tween(500, (k) => { bear.userData.head.rotation.z = Math.sin(k * Math.PI * 4) * 0.4; bear.position.y += 0; });
         await walk(ev.player, ev.path, true);                          // 沿已走路線倒回
         hud.result(`🐻【${nm(ev.player)}】第 ${ev.frm} 格遇動物，退回補給站第 ${ev.to} 格（-${ev.frm - ev.to}）`); break;
       }
       case "station":
-        hud.toast(`⛺ 補給站！多擲 1 顆骰（本回合第 ${ev.n} 次）`); hud.result(`⛺【${nm(ev.player)}】抵達第 ${ev.pos} 格補給站，獲得額外骰`); await wait(600); break;
+        hud.toast(`⛺ 補給帳篷 Supply Camp！多擲 1 顆骰（本回合第 ${ev.n} 次）`); hud.result(`⛺【${nm(ev.player)}】抵達第 ${ev.pos} 格補給站，獲得額外骰`); await wait(600); break;
       case "station_limit":
         hud.toast("補給站額外骰已達本回合上限 2 次"); hud.result(`⛺ 第 ${ev.pos} 格補給站：本回合額外擲骰已達上限`); await wait(600); break;
       case "win":
@@ -174,12 +180,14 @@ export function createAnimator(world, hud) {
     world.animals.forEach((b, i) => { b.userData.head.rotation.z = Math.sin(t * 1.5 + i) * 0.08; b.userData.legs.forEach((l, k) => (l.rotation.z = Math.sin(t * 1.5 + i + k) * 0.05)); });
     world.dust.rotation.y = t * 0.01;
     if (follow !== null && cam.mode === "focus" && !cam.moving) {
-      cam.target.lerp(pawns[follow].position, 0.08); world.applyCam();
+      const pp = pawns[follow].position; cam.target.lerp(pp, 0.08);
+      const th = Math.atan2(pp.x, pp.z); cam.az += Math.atan2(Math.sin(th - cam.az), Math.cos(th - cam.az)) * 0.05;   // 走到山背面，地圖跟著轉
+      world.applyCam();
     }
   }
 
   return {
-    play, snap, tick, intro, setView, skip: () => { if (playing) skipping = true; },
+    play, snap, tick, setPip, intro, setView, skip: () => { if (playing) skipping = true; },
     setAuto: (v) => { auto = v; if (!v) unfocus(); }, isPlaying: () => playing, getView: () => view,
   };
 }

@@ -21,7 +21,7 @@ export function createHud() {
       const actor = s.actor;
       let st;
       if (s.phase === "order") st = `決定順序：輪到【${nameList[actor]}】擲 2 顆骰比大小`;
-      else if (s.phase === "turn") st = `第 ${s.round}／${s.max_rounds} 回合｜輪到【${nameList[actor]}】擲 2 顆骰`;
+      else if (s.phase === "turn") st = `第 ${s.round}／${s.max_rounds} 回合｜輪到【${nameList[actor]}】${s.legal_actions[0].label.includes("擲 1 顆") ? "擲 1 顆骰（接近終點）" : "擲 2 顆骰"}`;
       else if (s.phase === "bonus") st = `補給站！【${nameList[actor]}】擲 1 顆獎勵骰`;
       else st = s.result === "goal" ? `遊戲結束：【${nameList[s.winner]}】登頂` : `遊戲結束：回合上限，【${nameList[s.winner]}】最高`;
       $("#status").textContent = st;
@@ -41,7 +41,7 @@ export function createHud() {
         ul.appendChild(li);
       });
       const la = s.legal_actions[0];
-      hud.rollEnabled(!!la, la ? (la.dice === 1 ? "擲 1 顆獎勵骰" : "擲 2 顆骰") : "遊戲結束");
+      hud.rollEnabled(!!la, la ? (s.phase === "bonus" ? "擲 1 顆獎勵骰" : `擲 ${la.dice} 顆骰`) : "遊戲結束");
       $("#hint").textContent = la ? la.label : "按「重新開局」再玩一次";
     },
     showEnd(s) {

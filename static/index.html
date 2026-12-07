@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>登頂計畫 3D｜Summit Plan</title>
 <link rel="stylesheet" href="/static/style.css">
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="importmap">{"imports":{"three":"/static/three.module.js"}}</script>
 </head>
 <body>
 <main id="app">
@@ -20,6 +20,7 @@
       <button id="btn-skip" disabled>跳過動畫</button>
       <button id="btn-low" aria-pressed="false">低效能：關</button>
     </div>
+    <div id="pip" hidden><span id="pip-label">🎥 第一視角 First-person</span></div>
     <div id="webgl-fail" hidden>無法啟動 WebGL，請改用 Windows Chrome 並開啟硬體加速。</div>
   </section>
   <aside id="panel">
@@ -39,9 +40,13 @@
         <li>野生動物（38、52、69、85）：退回後方最近的補給站，沒有則回第 1 格。</li>
         <li>補給站（20、40、60、80）：立刻多擲 1 顆骰；單回合最多 2 次。</li>
         <li>第 100 格需剛好抵達；超出的步數往回退。</li>
+        <li class="note">新規則：距終點 6 格以內（第 94～99 格）改擲 1 顆骰，減少在終點前來回反彈。</li>
         <li>第 50 回合結束仍無人登頂：位置最高者獲勝。</li>
         <li class="note">版本：以「第B組-第二週.py」為準。「補給站每回合 2 次」與「50 回合上限」僅見於程式、不在報告；棋盤列排方式為 3D 呈現用的 10×10 蛇形，尚待組員對照實體地圖確認。</li>
       </ul>
+    </details>
+    <details><summary>生態圖鑑 Field Guide</summary>
+      <ul class="rules"><li>🌿 林間藤蔓 Vine：直接攀到上一圈（往前跳）</li><li>🪨 落石坡 Rockfall：下一回合暫停</li><li>🐻 野生動物 Wildlife：退回後方最近的補給站</li><li>⛺ 補給帳篷 Supply Camp：多擲 1 顆骰</li></ul>
     </details>
     <button id="btn-restart" class="ghost">重新開局</button>
   </aside>

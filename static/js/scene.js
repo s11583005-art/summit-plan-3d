@@ -3,13 +3,28 @@ import * as THREE from "three";
 export const COLORS = [0xe0533f, 0x3f86e0, 0xf2c230, 0x6fcf7a];     // 紅藍黃綠
 export const CSS_COLORS = ["#e0533f", "#3f86e0", "#f2c230", "#6fcf7a"];
 export const SHAPES = ["●", "■", "▲", "◆"];                         // 色相 + 形狀雙重辨識
-const PITCH_X = 1.2, PITCH_Z = 1.3, RISE = 0.6, TILE_H = 0.3;
-
-export function tileCenter(i) {                                       // 格號 1..100 -> 3D 座標（格頂）
-  const r = Math.floor((i - 1) / 10);
-  let c = (i - 1) % 10;
-  if (r % 2) c = 9 - c;
-  return new THREE.Vector3((c - 4.5) * PITCH_X, r * RISE + TILE_H, -r * PITCH_Z);
+const TILE_H = 0.3, SLAB = 1.7, TW = 1.3, R0 = 9.2, R1 = 3.0, CLIMB = 7.2, TRAY_R = 11.6;
+// 螺旋角度表：已調整間距，讓藤蔓起訖格（7→32、18→50、47→56、65→88）落在同一方位、相鄰兩圈
+const TH = [0.0, 0.2729, 0.5458, 0.8187, 1.0916, 1.3645, 1.6374, 1.9705, 2.3035, 2.6366, 2.9696, 3.3027, 3.6357, 3.9688, 4.3018, 4.6349, 4.9679, 5.301, 5.4877, 5.6744, 5.861, 6.0477, 6.2344, 6.4211, 6.6078, 6.7945, 6.9812, 7.1679, 7.3545, 7.5412, 7.7279, 7.9146, 8.0412, 8.1677, 8.2942, 8.4208, 8.5473, 8.6739, 8.8004, 8.927, 9.0535, 9.18, 9.3066, 9.4331, 9.5597, 9.6862, 9.8128, 10.4081, 11.0035, 11.5988, 12.3405, 13.0822, 13.8239, 14.5656, 15.3074, 16.0491, 16.322, 16.5949, 16.8678, 17.1407, 17.4136, 17.6865, 17.9594, 18.2323, 18.5052, 18.7784, 19.0516, 19.3248, 19.5979, 19.8711, 20.1443, 20.4175, 20.6907, 20.9638, 21.237, 21.5102, 21.7834, 22.0566, 22.3298, 22.6029, 22.8761, 23.1493, 23.4225, 23.6957, 23.9688, 24.242, 24.5152, 24.7884, 25.0613, 25.3342, 25.6071, 25.88, 26.1529, 26.4258, 26.6987, 26.9716, 27.2445, 27.5174, 27.7903, 28.0633];
+const TH_END = TH[99], RAD = (i) => R0 - (R0 - R1) * TH[i - 1] / TH_END;
+export function tileFrame(i) {                                       // 格號 1..100 -> 位置、切線 t、徑向 r（向外）
+  const th = TH[i - 1], R = RAD(i);
+  return { th, R, c: new THREE.Vector3(R * Math.sin(th), TILE_H + CLIMB * TH[i - 1] / TH_END, R * Math.cos(th)),
+    t: new THREE.Vector3(Math.cos(th), 0, -Math.sin(th)), r: new THREE.Vector3(Math.sin(th), 0, Math.cos(th)) };
+}
+export const tileCenter = (i) => tileFrame(i).c;
+export function at(i, a = 0, b = 0, y = 0) {                          // 以格為座標系：a 沿切線、b 向外、y 向上
+  const f = tileFrame(i); return f.c.clone().addScaledVector(f.t, a).addScaledVector(f.r, b).add(new THREE.Vector3(0, y, 0));
+}
+const bounds = (i) => [i > 1 ? (TH[i - 2] + TH[i - 1]) / 2 : TH[0] - (TH[1] - TH[0]) / 2, i < 100 ? (TH[i - 1] + TH[i]) / 2 : TH[99] + (TH[99] - TH[98]) / 2];
+function sector(i, a, b) {                                           // 環形扇面厚板（往下厚 SLAB，疊成梯田）
+  const R = RAD(i), g = 0.012, n = Math.max(2, Math.ceil((b - a) / 0.07)), o = [], q = [];
+  for (let k = 0; k <= n; k++) {
+    const th = a + g + (b - a - 2 * g) * k / n, ro = R + TW / 2, ri = R - TW / 2 + 0.03;
+    o.push([ro * Math.sin(th), -ro * Math.cos(th)]); q.push([ri * Math.sin(th), -ri * Math.cos(th)]);
+  }
+  const sh = new THREE.Shape(); sh.moveTo(...o[0]); o.forEach((v) => sh.lineTo(...v)); q.reverse().forEach((v) => sh.lineTo(...v));
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: SLAB, bevelEnabled: false }); geo.rotateX(-Math.PI / 2); return geo;
 }
 
 function labelTexture(text, bg, icon) {
@@ -49,41 +64,33 @@ export function createWorld(host, cfg) {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   host.appendChild(renderer.domElement);
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x27402f);
-  scene.fog = new THREE.Fog(0x27402f, 38, 80);
+  scene.background = new THREE.Color(0xdce8d0);
+  scene.fog = new THREE.FogExp2(0xdce8d0, 0.016);           // 遠景霧氣降低對比，突出前景步道
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
 
   // 光：左前上主光 + 偏冷環境光 + 對側柔和輪廓光
   scene.add(new THREE.HemisphereLight(0xbcd4ff, 0x3b4a2e, 0.75));
   const sun = new THREE.DirectionalLight(0xfff0d6, 2.2);
-  sun.position.set(-10, 16, 10); sun.castShadow = true;
-  Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 13, bottom: -16, near: 1, far: 50 });
+  sun.position.set(-12, 22, 12); sun.castShadow = true;
+  Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 70 });
   sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004;
   scene.add(sun, sun.target);
   const rim = new THREE.DirectionalLight(0x9bc4ff, 0.6); rim.position.set(10, 8, -12); scene.add(rim);
 
-  // 地形：後景山體 + 前景溪流（皆在中央步道之外）
+  // 地形：苔綠地台 + 四周松林
   const bg = new THREE.Group(); scene.add(bg);
-  const mountain = new THREE.Mesh(new THREE.ConeGeometry(16, 16, 7), std(0x56704a, { flatShading: true }));
-  mountain.position.set(0, 5.5, -33); mountain.castShadow = false; bg.add(mountain);
-  const snow = new THREE.Mesh(new THREE.ConeGeometry(4.2, 4.4, 7), std(0xe9eef0, { flatShading: true }));
-  snow.position.set(0, 11.4, -33); bg.add(snow);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 70), std(0x3f5a3a));
-  ground.rotation.x = -Math.PI / 2; ground.position.set(0, -0.02, -10); ground.receiveShadow = true; scene.add(ground);
-  const stream = new THREE.Mesh(new THREE.PlaneGeometry(40, 1.6), std(0x4a8fbf, { roughness: 0.25, metalness: 0.1 }));
-  stream.rotation.x = -Math.PI / 2; stream.position.set(0, 0.01, 4.6); scene.add(stream);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), std(0x6e8b5e));
+  ground.rotation.x = -Math.PI / 2; ground.position.y = -0.02; ground.receiveShadow = true; scene.add(ground);
   const trees = [];
-  for (let k = 0; k < 26; k++) {                                       // 松樹裝飾（低效能時隱藏）
-    const t = new THREE.Group();
-    const h = 1.6 + (k % 5) * 0.35;
+  for (let k = 0; k < 70; k++) {                                       // 松樹裝飾（低效能時隱藏）
+    const t = new THREE.Group(), h = 1.6 + (k % 5) * 0.35, ang = k * 2.399, rad = 12.5 + (k * 7 % 13) * 1.1;
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 0.6, 6), std(0x5a3d28)); trunk.position.y = 0.3;
-    const top = new THREE.Mesh(new THREE.ConeGeometry(0.6, h, 7), std(0x2c5a3a, { flatShading: true })); top.position.y = 0.6 + h / 2;
+    const top = new THREE.Mesh(new THREE.ConeGeometry(0.6, h, 7), std(k % 3 ? 0x4d7a52 : 0x5f8a58, { flatShading: true })); top.position.y = 0.6 + h / 2;
     top.castShadow = trunk.castShadow = true; t.add(trunk, top);
-    const side = k % 2 ? 1 : -1;
-    t.position.set(side * (8 + (k * 7 % 9) * 0.7), 0, 3 - (k * 5 % 20) * 1.2); trees.push(t); bg.add(t);
+    t.position.set(Math.sin(ang) * rad, 0, Math.cos(ang) * rad); trees.push(t); bg.add(t);
   }
 
-  // 棋盤
+  // 棋盤：螺旋山。每格是環形扇面厚板，一圈疊在下一圈上（梯田步道）
   const board = new THREE.Group(); scene.add(board);
   const kinds = {};
   cfg.stations.forEach((n) => (kinds[n] = "station")); cfg.rocks.forEach((n) => (kinds[n] = "rock"));
@@ -91,48 +98,36 @@ export function createWorld(host, cfg) {
   Object.values(cfg.vines).forEach((n) => (kinds[n] = kinds[n] || "vineEnd"));
   const baseCol = { station: "#f0a35c", rock: "#b5b7b0", animal: "#c79a6a", vine: "#7fd08a", vineEnd: "#a6dca0", none: null };
   const icon = { station: "⛺", rock: "🪨", animal: "🐻", vine: "🌿", vineEnd: "🌿" };
+  const slabSide = std(0x8a6a48), lane = [0xefe6cf, 0xe4d8b8];
   const goalFlag = new THREE.Group();
   for (let i = 1; i <= 100; i++) {
-    const k = kinds[i] || "none";
-    const bg2 = i === 100 ? "#ffd27a" : i === 1 ? "#d8e8c8" : baseCol[k] || (i % 2 ? "#cfdcae" : "#bccf94");
-    const top = new THREE.MeshStandardMaterial({ map: labelTexture(String(i), bg2, i === 100 ? "🚩" : icon[k]), roughness: 0.9 });
-    const side = std(0x7b5d3e);
-    const tile = new THREE.Mesh(new THREE.BoxGeometry(1, TILE_H, 1), [side, side, top, side, side, side]);
-    const c = tileCenter(i); tile.position.set(c.x, c.y - TILE_H / 2, c.z); tile.receiveShadow = tile.castShadow = true;
-    board.add(tile);
+    const k = kinds[i] || "none", f = tileFrame(i), [a, b] = bounds(i), snowy = i >= 91;
+    const bgc = i === 100 ? "#ffd27a" : i === 1 ? "#d8e8c8" : baseCol[k] || (snowy ? "#f4f8fa" : i % 2 ? "#efe6cf" : "#e4d8b8");
+    const slab = new THREE.Mesh(sector(i, a, b), [std(snowy ? 0xf4f8fa : lane[Math.floor(TH[i - 1] / (2 * Math.PI)) % 2]), slabSide]);
+    slab.position.y = f.c.y - SLAB; slab.receiveShadow = slab.castShadow = true; board.add(slab);
+    const s = Math.min(0.95, (b - a) * f.R * 0.9);
+    const lab = new THREE.Mesh(new THREE.PlaneGeometry(s, s), new THREE.MeshStandardMaterial({ map: labelTexture(String(i), bgc, i === 100 ? "🚩" : icon[k]), roughness: 0.9 }));
+    lab.rotation.order = "YXZ"; lab.rotation.set(-Math.PI / 2, f.th, 0); lab.position.copy(f.c); lab.position.y += 0.006; board.add(lab);
   }
-  for (let r = 0; r < 10; r++) {                                       // 每列下方擋土牆，形成梯田山坡
-    const col = new THREE.Color(0x5f7a4a).lerp(new THREE.Color(0x8a8d86), r / 9);
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(12.6, r * RISE + 0.02, 1.15), std(col, { flatShading: true }));
-    wall.position.set(0, (r * RISE) / 2, -r * PITCH_Z); wall.receiveShadow = true; wall.castShadow = true; board.add(wall);
-    for (const sx of [-1, 1]) {                                        // 兩側山坡斜面，讓梯田連成山體
-      const slope = new THREE.Mesh(new THREE.BoxGeometry(1.6, r * RISE + 0.5, 1.3), std(0x4f6b45, { flatShading: true }));
-      slope.position.set(sx * 7.1, (r * RISE + 0.5) / 2 - 0.25, -r * PITCH_Z); slope.rotation.z = sx * -0.12; slope.receiveShadow = true; board.add(slope);
-      const pine = new THREE.Group(), ph = 1.2 + ((r * 3 + (sx > 0 ? 1 : 0)) % 3) * 0.35;
-      const tk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.5, 6), std(0x5a3d28)); tk.position.y = 0.25;
-      const tp = new THREE.Mesh(new THREE.ConeGeometry(0.5, ph, 7), std(0x2c5a3a, { flatShading: true })); tp.position.y = 0.5 + ph / 2;
-      tk.castShadow = tp.castShadow = true; pine.add(tk, tp);
-      pine.position.set(sx * (7.3 + (r % 2) * 0.45), r * RISE + 0.15, -r * PITCH_Z); board.add(pine); trees.push(pine);
-    }
-  }
-  // 終點旗
-  const g100 = tileCenter(100);
-  goalFlag.position.set(g100.x, g100.y, g100.z - 0.3);
+  const topY = tileFrame(100).c.y;                                     // 山頂岩峰 + 雪帽
+  const peak = new THREE.Mesh(new THREE.ConeGeometry(2.5, 2.8, 7), std(0x9a9d94, { flatShading: true })); peak.position.set(0, topY + 1.2, 0); peak.castShadow = true;
+  const snowCap = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.05, 7), std(0xf4f8fa, { flatShading: true })); snowCap.position.set(0, topY + 3.1, 0);
+  board.add(peak, snowCap);
+  goalFlag.position.copy(at(100, 0, 0)); goalFlag.position.y += 0.02;
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.6, 8), std(0xd9d2c0)); pole.position.set(0, 0.8, 0);
-  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.42), std(0xe7792b, { side: THREE.DoubleSide, emissive: 0x000000 }));
+  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.42), std(0xe06d2b, { side: THREE.DoubleSide, emissive: 0x000000 }));
   cloth.position.set(0.35, 1.3, 0); goalFlag.add(pole, cloth); goalFlag.userData.cloth = cloth; board.add(goalFlag);
   goalFlag.userData.pole = pole;
 
-  // 藤蔓：弧形管線 + 葉
+  // 藤蔓：起訖格在同一方位的相鄰兩圈，短短一段直達（只微微向外弓起）
   const vineCurves = {};
   for (const [a, b] of Object.entries(cfg.vines)) {
-    const A = tileCenter(+a).add(new THREE.Vector3(0, 0.15, 0.45)), B = tileCenter(b).add(new THREE.Vector3(0, 0.15, 0.45));
-    const mid = A.clone().lerp(B, 0.5); mid.y += 1.6; mid.z += 1.2;
+    const A = at(+a, 0, 0.35, 0.15), B = at(+b, 0, 0.35, 0.15), mid = A.clone().lerp(B, 0.5).addScaledVector(tileFrame(+a).r, 0.5); mid.y += 0.3;
     const curve = new THREE.CatmullRomCurve3([A, mid, B]); vineCurves[a] = curve;
-    board.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 28, 0.07, 6), std(0x3f9b4a)));
-    for (let k = 1; k < 8; k++) {
+    board.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 20, 0.07, 6), std(0x3f9b4a)));
+    for (let k = 1; k < 6; k++) {
       const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 4), std(0x63c06a)); leaf.scale.set(1.6, 0.4, 1);
-      leaf.position.copy(curve.getPoint(k / 8)); leaf.rotation.z = k; board.add(leaf);
+      leaf.position.copy(curve.getPoint(k / 6)); leaf.rotation.z = k; board.add(leaf);
     }
   }
   // 補給帳篷、落石、野生動物（放在格的後側縫隙，不壓在格面）
@@ -141,12 +136,12 @@ export function createWorld(host, cfg) {
     const c = tileCenter(n), tent = new THREE.Group();
     const body = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.5, 4), std(0xe7792b)); body.rotation.y = Math.PI / 4; body.position.y = 0.25;
     const pl = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.55, 6), std(0xd9d2c0)); pl.position.set(0, 0.55, 0);
-    tent.add(body, pl); tent.position.set(c.x + 0.28, c.y, c.z - 0.3); tent.scale.setScalar(0.8); body.castShadow = true; board.add(tent);
+    tent.add(body, pl); tent.position.copy(at(n, 0.25, 0.42)); tent.scale.setScalar(0.8); body.castShadow = true; board.add(tent);
   }
   for (const n of cfg.rocks) {
     const c = tileCenter(n);
     const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.13), std(0x80827d, { flatShading: true }));
-    rock.position.set(c.x - 0.3, c.y - 0.02, c.z - 0.66); rock.castShadow = true; board.add(rock);
+    rock.position.copy(at(n, -0.3, 0.45, -0.02)); rock.castShadow = true; board.add(rock);
   }
   for (const n of cfg.animals) {
     const c = tileCenter(n), bear = new THREE.Group();
@@ -160,7 +155,7 @@ export function createWorld(host, cfg) {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.2, 6), std(0x5d3a22)); m.position.y = -0.1; leg.add(m);
       bear.add(leg); bear.userData.legs.push(leg);
     }
-    bear.position.set(c.x, c.y, c.z - 0.32); bear.scale.setScalar(0.85); bear.traverse((o) => (o.castShadow = true));
+    bear.position.copy(at(n, 0, 0.42)); bear.rotation.y = tileFrame(n).th; bear.scale.setScalar(0.85); bear.traverse((o) => (o.castShadow = true));
     bear.userData.cell = n; board.add(bear); animals.push(bear);
   }
 
@@ -175,9 +170,14 @@ export function createWorld(host, cfg) {
   const UP = { 1: [0, 0, 0], 6: [Math.PI, 0, 0], 2: [0, 0, Math.PI / 2], 5: [0, 0, -Math.PI / 2], 3: [-Math.PI / 2, 0, 0], 4: [Math.PI / 2, 0, 0] };
   const diceUpQuat = (v, yaw) => new THREE.Quaternion().setFromEuler(new THREE.Euler(...UP[v])).premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw));
   dice[1].visible = true;
+  function trayAt(az) {                                                // 骰盤跟著鏡頭方位，永遠在畫面前方
+    const p = new THREE.Vector3(Math.sin(az) * TRAY_R, 0, Math.cos(az) * TRAY_R); tray.position.set(p.x, 0.07, p.z);
+    return { p, t: new THREE.Vector3(Math.cos(az), 0, -Math.sin(az)) };
+  }
+  { const T = trayAt(0.2); dice.forEach((d, k) => d.position.copy(T.p).addScaledVector(T.t, k ? 0.5 : -0.5).setY(0.45)); }
 
   // 棋偶（顏色 + 頭部形狀 + 名稱標籤）
-  const OFF = [[-0.22, -0.2], [0.22, -0.2], [-0.22, 0.2], [0.22, 0.2]];
+  const OFF = [[-0.22, -0.15], [0.22, -0.15], [-0.22, 0.15], [0.22, 0.15]]   // 同格四象限微偏移，不穿模;
   const pawns = [];
   function makePawn(i, name) {
     const g = new THREE.Group(), col = COLORS[i];
@@ -195,11 +195,11 @@ export function createWorld(host, cfg) {
     g.userData = { idx: i, head, flag, stop, label, cell: 1 };
     scene.add(g); pawns[i] = g; return g;
   }
-  const pawnPos = (i, cell) => tileCenter(cell).add(new THREE.Vector3(OFF[i][0], 0.04, OFF[i][1]));
+  const pawnPos = (i, cell) => at(cell, OFF[i][0], OFF[i][1], 0.04);
 
   // 飄浮微塵
   const dust = new THREE.Points(new THREE.BufferGeometry().setAttribute("position",
-    new THREE.Float32BufferAttribute(Array.from({ length: 150 }, (_, k) => [(Math.random() - .5) * 16, Math.random() * 5, 3 - Math.random() * 14]).flat(), 3)),
+    new THREE.Float32BufferAttribute(Array.from({ length: 150 }, (_, k) => [(Math.random() - .5) * 26, Math.random() * 10, (Math.random() - .5) * 26]).flat(), 3)),
     new THREE.PointsMaterial({ color: 0xfff1c0, size: 0.05, transparent: true, opacity: 0.55 }));
   scene.add(dust);
 
@@ -214,10 +214,10 @@ export function createWorld(host, cfg) {
   setLow(false);
 
   // ---- 鏡頭 ----
-  const center = new THREE.Vector3(0, 2.4, -4.6);
+  const center = new THREE.Vector3(0, 3.6, 0);
   const cam = { target: center.clone(), dist: 20, elev: 45 * Math.PI / 180, mode: "overview", fitDist: 20, az: 0.2 };
   function fit() {
-    const r = 10.2, v = camera.fov * Math.PI / 360, h = Math.atan(Math.tan(v) * camera.aspect);
+    const r = 11.6, v = camera.fov * Math.PI / 360, h = Math.atan(Math.tan(v) * camera.aspect);
     cam.fitDist = r / Math.sin(Math.min(v, h)) * 0.92;
     if (cam.mode !== "focus" && !cam.moving) { cam.dist = cam.fitDist; applyCam(); }
   }
@@ -232,6 +232,29 @@ export function createWorld(host, cfg) {
   }
   new ResizeObserver(resize).observe(host); resize();
 
+  // ---- 右下角第一視角（同一個 renderer 的裁切視埠）----
+  const pip = { cam: new THREE.PerspectiveCamera(62, 1.6, 0.05, 150), pid: 0, el: null, pos: new THREE.Vector3(), look: new THREE.Vector3(), init: false };
+  function setPip(pid) { if (pip.pid !== pid) { pip.pid = pid; pip.init = false; } }
+  function updatePip() {                                               // 跟在棋偶後方偏上，棋偶始終在畫面中
+    const p = pawns[pip.pid]; if (!p) return;
+    const q = p.position, R = Math.hypot(q.x, q.z), tp = Math.atan2(q.x, q.z), tan = new THREE.Vector3(Math.cos(tp), 0, -Math.sin(tp));
+    const sg = p.userData.dir && p.userData.dir.dot(tan) < 0 ? -1 : 1, K = CLIMB / TH_END;      // 沿螺旋弧線取前後，視線不會撞進內側牆
+    const on = (dth, rr, h) => new THREE.Vector3(rr * Math.sin(tp + sg * dth), q.y + h + K * sg * dth, rr * Math.cos(tp + sg * dth));
+    const want = on(-1.8 / R, R + 0.3, 1.2), lk = on(1.4 / R, R, 0.15);
+    if (!pip.init) { pip.pos.copy(want); pip.look.copy(lk); pip.init = true; }
+    pip.pos.lerp(want, 0.15); pip.look.lerp(lk, 0.15); pip.cam.position.copy(pip.pos); pip.cam.lookAt(pip.look);
+  }
+  function renderAll() {
+    const w = host.clientWidth, h = host.clientHeight;
+    renderer.setScissorTest(false); renderer.setViewport(0, 0, w, h); renderer.render(scene, camera);
+    const el = pip.el; if (!el || el.hidden) return;
+    const b = el.getBoundingClientRect(), hb = host.getBoundingClientRect();
+    const x = b.left - hb.left, y = hb.bottom - b.bottom; if (b.width < 8 || b.height < 8) return;
+    updatePip(); pip.cam.aspect = b.width / b.height; pip.cam.updateProjectionMatrix();
+    renderer.setScissorTest(true); renderer.setViewport(x, y, b.width, b.height); renderer.setScissor(x, y, b.width, b.height);
+    renderer.render(scene, pip.cam); renderer.setScissorTest(false);
+  }
+
   return { THREE, renderer, scene, camera, cam, applyCam, fit, center, tileCenter, pawns, makePawn, pawnPos, dice, diceUpQuat,
-    goalFlag, animals, vineCurves, dust, setLow, board, std };
+    goalFlag, animals, vineCurves, tileFrame, at, trayAt, pip, setPip, renderAll, dust, setLow, board, std };
 }

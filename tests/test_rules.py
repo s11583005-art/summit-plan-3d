@@ -96,10 +96,21 @@ class Rules(unittest.TestCase):
         roll(g)
         self.assertEqual(g.winner, 0)
         self.assertEqual(g.phase, "over")
-        g2 = started([5, 5])
-        g2.players[0]["pos"] = 95     # 95+10=105 -> 退到 95
+        g2 = started([6])
+        g2.players[0]["pos"] = 95     # 距終點 5 -> 只擲 1 顆；95+6=101 -> 退到 99
         roll(g2)
-        self.assertEqual(g2.players[0]["pos"], 95)
+        self.assertEqual(g2.players[0]["pos"], 99)
+
+    def test_one_die_near_goal(self):
+        g = started([3, 4, 2])
+        g.players[0]["pos"] = 94      # 距終點 6 -> 1 顆
+        self.assertEqual(g.public()["legal_actions"][0]["dice"], 1)
+        roll(g)
+        self.assertEqual(g.players[0]["pos"], 97)
+        self.assertEqual(len(g.last_dice), 1)
+        self.assertEqual(g.players[1]["pos"], 1)
+        g.players[1]["pos"] = 93      # 距終點 7 -> 仍是 2 顆
+        self.assertEqual(g.public()["legal_actions"][0]["dice"], 2)
 
     def test_round_limit(self):
         g = started([1, 1, 1, 1])

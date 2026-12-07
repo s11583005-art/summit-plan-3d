@@ -16,6 +16,8 @@ STATIONS = [20, 40, 60, 80]               # 補給站：額外擲 1 顆骰
 GOAL = 100
 START = 1
 MAX_ROUNDS = 50
+ONE_DIE_RANGE = 6                         # 距終點 ≤ 此格數時只擲 1 顆骰（0 = 關閉，維持原規則）
+OVERSHOOT = "bounce"                      # bounce：超出反彈（原規則）／stay：超出原地不動
 MAX_BONUS = 2                             # 單回合補給站額外擲骰上限（程式新增，報告未載明）
 
 
@@ -37,7 +39,9 @@ class RuleError(Exception):
 
 
 class Game:
-    def __init__(self, names, rng=None, dice=None):
+    def __init__(self, names, rng=None, dice=None, one_die_range=None, overshoot=None):
+        self.one_die_range = ONE_DIE_RANGE if one_die_range is None else one_die_range
+        self.overshoot = overshoot or OVERSHOOT
         if not 2 <= len(names) <= 4:
             raise RuleError("bad_players", "人數必須在 2 到 4 人之間")
         seen, clean = {}, []
@@ -169,13 +173,20 @@ class Game:
     def _move(self, p, steps, source):
         frm = p["pos"]
         final, path, over = bounce_path(frm, steps)
+        kind = "bounce" if over else "walk"
+        if over and self.overshoot == "stay":
+            final, path, kind = frm, [], "stay"
         p["pos"] = final
-        self.ev("move", player=p["id"], frm=frm, to=final, path=path, over=over,
-                kind="bounce" if over else "walk", source=source)
+        self.ev("move", player=p["id"], frm=frm, to=final, path=path, over=over, kind=kind, source=source)
+
+    def turn_dice(self, p):
+        """本回合擲幾顆：接近終點（距離 ≤ one_die_range）只擲 1 顆，降低來回反彈。"""
+        near = self.one_die_range > 0 and GOAL - p["pos"] <= self.one_die_range
+        return 1 if near else 2
 
     def _turn_roll(self):
         p = self.players[self.order[self.idx]]
-        d = self.roll_dice(2)
+        d = self.roll_dice(self.turn_dice(p))
         self.last_dice = d
         self.ev("roll", player=p["id"], dice=d, total=sum(d))
         self._move(p, sum(d), "roll")
@@ -229,7 +240,9 @@ class Game:
         if self.phase == "order":
             legal = [{"type": "roll", "dice": 2, "label": f"擲 2 顆骰決定順序（{self.name(self.actor)}）"}]
         elif self.phase == "turn":
-            legal = [{"type": "roll", "dice": 2, "label": f"【{self.name(self.actor)}】擲 2 顆骰前進"}]
+            n = self.turn_dice(self.players[self.actor])
+            tip = "（接近終點，只擲 1 顆）" if n == 1 and self.one_die_range else ""
+            legal = [{"type": "roll", "dice": n, "label": f"【{self.name(self.actor)}】擲 {n} 顆骰前進{tip}"}]
         elif self.phase == "bonus":
             legal = [{"type": "roll", "dice": 1,
                       "label": f"補給站！【{self.name(self.actor)}】擲 1 顆獎勵骰（本回合第 {self.bonus_count}/{MAX_BONUS} 次）"}]
